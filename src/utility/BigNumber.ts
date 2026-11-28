@@ -25,24 +25,24 @@ export default class BigNumber {
 
 	/**
 	 * Create a number.
-	 * @param dividend - The dividend of the number.
-	 * @param divisor - The divisor of the number.
+	 * @param numerator - The numerator of the number.
+	 * @param denominator - The denominator of the number.
 	 */
 	public constructor(
-		dividend: Readonly<BigNumberLike> = 0n,
-		divisor: Readonly<BigNumberLike> = 1n
+		numerator: Readonly<BigNumberLike> = 0n,
+		denominator: Readonly<BigNumberLike> = 1n
 	) {
-		switch (typeof dividend) {
+		switch (typeof numerator) {
 			case "bigint":
 			case "boolean":
-				this.numerator = BigInt(dividend);
+				this.numerator = BigInt(numerator);
 				this.denominator = 1n;
 				break;
 			case "number":
 			case "string": {
-				let n = Number(dividend);
+				let n = Number(numerator);
 				if (isNaN(n)) {
-					throw new Error(`Invalid dividend \`${dividend.toString()}\`.`);
+					throw new Error(`Invalid numerator \`${numerator.toString()}\`.`);
 				}
 
 				let d = 1;
@@ -56,23 +56,23 @@ export default class BigNumber {
 				break;
 			}
 			case "object":
-				this.numerator = dividend.numerator;
-				this.denominator = dividend.denominator;
+				this.numerator = numerator.numerator;
+				this.denominator = numerator.denominator;
 				break;
 			default:
-				throw new Error(`Invalid dividend type \`${typeof dividend}\`.`);
+				throw new Error(`Invalid numerator type \`${typeof numerator}\`.`);
 		}
 
-		switch (typeof divisor) {
+		switch (typeof denominator) {
 			case "bigint":
 			case "boolean":
-				this.denominator *= BigInt(divisor);
+				this.denominator *= BigInt(denominator);
 				break;
 			case "number":
 			case "string": {
-				let n = Number(divisor);
+				let n = Number(denominator);
 				if (isNaN(n)) {
-					throw new Error(`Invalid divisor \`${divisor.toString()}\`.`);
+					throw new Error(`Invalid denominator \`${denominator.toString()}\`.`);
 				}
 
 				let d = 1;
@@ -86,14 +86,14 @@ export default class BigNumber {
 				break;
 			}
 			case "object":
-				this.numerator *= divisor.denominator;
-				this.denominator *= divisor.numerator;
+				this.numerator *= denominator.denominator;
+				this.denominator *= denominator.numerator;
 				break;
 			default:
-				throw new Error(`Invalid divisor type \`${typeof divisor}\`.`);
+				throw new Error(`Invalid denominator type \`${typeof denominator}\`.`);
 		}
 
-		// Switch signs such that only the dividend can be negative.
+		// Switch signs such that only the numerator can be negative.
 		if (this.denominator < 0n) {
 			this.numerator *= -1n;
 			this.denominator *= -1n;
@@ -216,10 +216,10 @@ export default class BigNumber {
 	 * @returns This number as a `number`.
 	 */
 	public toNumber(): number {
-		return (
-			Number(this.numerator / this.denominator) +
-			Number(this.numerator % this.denominator) / Number(this.denominator)
-		);
+		return this.denominator === 0n ?
+				NaN
+			:	Number(this.numerator / this.denominator) +
+					Number(this.numerator % this.denominator) / Number(this.denominator);
 	}
 
 	/**
