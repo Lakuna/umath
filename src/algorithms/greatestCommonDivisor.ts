@@ -37,7 +37,7 @@ export default function greatestCommonDivisor(
 		throw new Error("Mismatched argument types.");
 	}
 
-	// Ensure that both of the integers are positive. Can't use `Math.abs` in case `a` and `b` are `bigint`s.
+	// Ensure that both of the integers are positive. Can't use `Math.abs` since `a` and `b` are `bigint`s.
 	let c = a < 0 ? -a : a;
 	let d = b < 0 ? -b : b;
 

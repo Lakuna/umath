@@ -17,11 +17,11 @@ export type BigNumberLike = BigIntLike | BigNumber;
  * @public
  */
 export default class BigNumber {
-	/** The dividend of this fraction. */
-	public dividend: bigint;
+	/** The denominator of this fraction. */
+	public readonly denominator: bigint;
 
-	/** The divisor of this fraction. */
-	public divisor: bigint;
+	/** The numerator of this fraction. */
+	public readonly numerator: bigint;
 
 	/**
 	 * Create a number.
@@ -29,39 +29,82 @@ export default class BigNumber {
 	 * @param divisor - The divisor of the number.
 	 */
 	public constructor(
-		dividend: Readonly<BigNumberLike> = 0,
-		divisor: Readonly<BigNumberLike> = 1
+		dividend: Readonly<BigNumberLike> = 0n,
+		divisor: Readonly<BigNumberLike> = 1n
 	) {
-		if (divisor === 0) {
-			throw new Error("Cannot divide by zero.");
+		switch (typeof dividend) {
+			case "bigint":
+			case "boolean":
+				this.numerator = BigInt(dividend);
+				this.denominator = 1n;
+				break;
+			case "number":
+			case "string": {
+				let n = Number(dividend);
+				if (isNaN(n)) {
+					throw new Error(`Invalid dividend \`${dividend.toString()}\`.`);
+				}
+
+				let d = 1;
+				while (n % 1 || d % 1) {
+					n *= 10;
+					d *= 10;
+				}
+
+				this.numerator = BigInt(n);
+				this.denominator = BigInt(d);
+				break;
+			}
+			case "object":
+				this.numerator = dividend.numerator;
+				this.denominator = dividend.denominator;
+				break;
+			default:
+				throw new Error(`Invalid dividend type \`${typeof dividend}\`.`);
 		}
 
-		if (BigNumber.test(dividend)) {
-			this.dividend = dividend.dividend;
-			this.divisor = dividend.divisor;
-			this.divide(divisor);
-			return;
+		switch (typeof divisor) {
+			case "bigint":
+			case "boolean":
+				this.denominator *= BigInt(divisor);
+				break;
+			case "number":
+			case "string": {
+				let n = Number(divisor);
+				if (isNaN(n)) {
+					throw new Error(`Invalid divisor \`${divisor.toString()}\`.`);
+				}
+
+				let d = 1;
+				while (n % 1 || d % 1) {
+					n *= 10;
+					d *= 10;
+				}
+
+				this.numerator *= BigInt(d);
+				this.denominator *= BigInt(n);
+				break;
+			}
+			case "object":
+				this.numerator *= divisor.denominator;
+				this.denominator *= divisor.numerator;
+				break;
+			default:
+				throw new Error(`Invalid divisor type \`${typeof divisor}\`.`);
 		}
 
-		this.dividend = BigInt(dividend);
-		if (BigNumber.test(divisor)) {
-			this.divisor = 1n;
-			this.divide(divisor);
-			return;
+		// Switch signs such that only the dividend can be negative.
+		if (this.denominator < 0n) {
+			this.numerator *= -1n;
+			this.denominator *= -1n;
 		}
 
-		this.divisor = BigInt(divisor);
-		this.simplify();
-	}
-
-	/**
-	 * Utility function for narrowing `Readonly<BigNumberLike>` to `Readonly<BigNumber>` or `BigIntLike`, since `Readonly` breaks the type narrowing for TypeScript.
-	 * @internal
-	 */
-	private static test(
-		value: unknown
-	): value is BigNumber | Readonly<BigNumber> {
-		return value instanceof BigNumber;
+		// Divide both parts by their greatest common divisor.
+		const gcd = greatestCommonDivisor(this.numerator, this.denominator);
+		if (gcd > 1n) {
+			this.numerator /= gcd;
+			this.denominator /= gcd;
+		}
 	}
 
 	/**
@@ -69,16 +112,12 @@ export default class BigNumber {
 	 * @param n - The other number.
 	 * @returns This number.
 	 */
-	public add(n: Readonly<BigNumberLike>): this {
-		if (BigNumber.test(n)) {
-			this.dividend = this.dividend * n.divisor + n.dividend * this.divisor;
-			this.divisor *= n.divisor;
-		} else {
-			this.dividend += BigInt(n) * this.divisor;
-		}
-
-		this.simplify();
-		return this;
+	public add(n: Readonly<BigNumberLike>): BigNumber {
+		const n2 = new BigNumber(n);
+		return new BigNumber(
+			this.numerator * n2.denominator + n2.numerator * this.denominator,
+			this.denominator * n2.denominator
+		);
 	}
 
 	/**
@@ -86,16 +125,64 @@ export default class BigNumber {
 	 * @param n - The other number.
 	 * @returns This number.
 	 */
-	public divide(n: Readonly<BigNumberLike>): this {
-		if (BigNumber.test(n)) {
-			this.dividend *= n.divisor;
-			this.divisor *= n.dividend;
-		} else {
-			this.divisor *= BigInt(n);
+	public divide(n: Readonly<BigNumberLike>): BigNumber {
+		return new BigNumber(this, n);
+	}
+
+	/**
+	 * Create an approximation of this number with a denominator no greater than the given value.
+	 * @param maxDenominator - The maximum allowed denominator on the approximation.
+	 * @returns The approximation.
+	 */
+	public limitDenominator(maxDenominator: Readonly<BigNumberLike>): BigNumber {
+		const numMaxD = Number(
+			typeof maxDenominator === "object" ?
+				maxDenominator.toNumber()
+			:	maxDenominator
+		);
+		if (isNaN(numMaxD)) {
+			throw new Error(
+				`Cannot parse a denominator from \`${maxDenominator.toString()}\`.`
+			);
 		}
 
-		this.simplify();
-		return this;
+		if (numMaxD % 1) {
+			throw new Error("The denominator must be an integer.");
+		}
+
+		const maxD = BigInt(numMaxD);
+
+		// Below here uses the algorithm from Python's `limit_denominator`: https://github.com/python/cpython/blob/2373d433829b218fbc960778be9b9551c45659b1/Lib/fractions.py#L384.
+		if (maxD < 1n) {
+			throw new Error("The denominator must be a positive integer.");
+		}
+
+		if (this.denominator <= maxD) {
+			return this;
+		}
+
+		let p0 = 0n;
+		let q0 = 1n;
+		let p1 = 1n;
+		let q1 = 0n;
+		let n = this.numerator;
+		let d = this.denominator;
+		// eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
+		while (true) {
+			const a = n / d;
+			const q2 = q0 + a * q1;
+			if (q2 > maxD) {
+				break;
+			}
+
+			[p0, q0, p1, q1] = [p1, q1, p0 + a * p1, q2];
+			[n, d] = [d, n - a * d];
+		}
+
+		const k = (maxD - q0) / q1;
+		return 2n * d * (q0 + k * q1) <= this.denominator ?
+				new BigNumber(p1, q1)
+			:	new BigNumber(p0 + k * p1, q0 + k * q1);
 	}
 
 	/**
@@ -103,16 +190,12 @@ export default class BigNumber {
 	 * @param n - The other number.
 	 * @returns This number.
 	 */
-	public multiply(n: Readonly<BigNumberLike>): this {
-		if (BigNumber.test(n)) {
-			this.dividend *= n.dividend;
-			this.divisor *= n.divisor;
-		} else {
-			this.dividend *= BigInt(n);
-		}
-
-		this.simplify();
-		return this;
+	public multiply(n: Readonly<BigNumberLike>): BigNumber {
+		const n2 = new BigNumber(n);
+		return new BigNumber(
+			this.numerator * n2.numerator,
+			this.denominator * n2.denominator
+		);
 	}
 
 	/**
@@ -120,16 +203,12 @@ export default class BigNumber {
 	 * @param n - The other number.
 	 * @returns This number.
 	 */
-	public subtract(n: Readonly<BigNumberLike>): this {
-		if (BigNumber.test(n)) {
-			this.dividend = this.dividend * n.divisor - n.dividend * this.divisor;
-			this.divisor *= n.divisor;
-		} else {
-			this.dividend -= BigInt(n) * this.divisor;
-		}
-
-		this.simplify();
-		return this;
+	public subtract(n: Readonly<BigNumberLike>): BigNumber {
+		const n2 = new BigNumber(n);
+		return new BigNumber(
+			this.numerator * n2.denominator - n2.numerator * this.denominator,
+			this.denominator * n2.denominator
+		);
 	}
 
 	/**
@@ -138,8 +217,8 @@ export default class BigNumber {
 	 */
 	public toNumber(): number {
 		return (
-			Number(this.dividend / this.divisor) +
-			Number(this.dividend % this.divisor) / Number(this.divisor)
+			Number(this.numerator / this.denominator) +
+			Number(this.numerator % this.denominator) / Number(this.denominator)
 		);
 	}
 
@@ -148,25 +227,10 @@ export default class BigNumber {
 	 * @returns A string representation of this number.
 	 */
 	public toString(): string {
-		return `${this.dividend.toLocaleString()}/${this.divisor.toLocaleString()}`;
-	}
-
-	/**
-	 * Simplify this fraction.
-	 * @internal
-	 */
-	private simplify(): void {
-		// Switch signs such that only the dividend can be negative.
-		if (this.divisor < 0) {
-			this.dividend = -this.dividend;
-			this.divisor = -this.divisor;
-		}
-
-		// Divide both by their greatest common divisor.
-		const gcd = greatestCommonDivisor(this.dividend, this.divisor);
-		if (gcd > 1) {
-			this.dividend /= gcd;
-			this.divisor /= gcd;
-		}
+		return (
+			this.denominator === 0n ? "NaN"
+			: this.denominator === 1n ? this.numerator.toString()
+			: `${this.numerator.toString()}/${this.denominator.toString()}`
+		);
 	}
 }

@@ -1,4 +1,4 @@
-import { notStrictEqual, ok, strictEqual } from "node:assert/strict";
+import { equal, notEqual, ok } from "node:assert/strict";
 
 import epsilon from "../dist/utility/epsilon.js";
 
@@ -7,8 +7,8 @@ export const approximatelyEqual = (actual, expected, delta = epsilon) => {
 		return;
 	}
 
-	strictEqual(typeof actual, "number");
-	strictEqual(typeof expected, "number");
+	equal(typeof actual, "number");
+	equal(typeof expected, "number");
 
 	ok(Math.abs(actual - expected) < delta);
 };
@@ -22,13 +22,13 @@ export const approximatelyEqualIterable = (
 		return;
 	}
 
-	strictEqual(typeof actual, "object");
-	strictEqual(typeof expected, "object");
+	equal(typeof actual, "object");
+	equal(typeof expected, "object");
 
 	ok(Symbol.iterator in actual);
 	ok(Symbol.iterator in expected);
 
-	strictEqual(actual.length, expected.length);
+	equal(actual.length, expected.length);
 
 	for (let i = 0; i < actual.length; i++) {
 		approximatelyEqual(actual[i], expected[i], delta);
@@ -40,16 +40,16 @@ export const approximatelyEqualObject = (actual, expected, delta = epsilon) => {
 		return;
 	}
 
-	strictEqual(typeof actual, "object");
-	strictEqual(typeof expected, "object");
+	equal(typeof actual, "object");
+	equal(typeof expected, "object");
 
 	if (Symbol.iterator in actual) {
 		approximatelyEqualIterable(actual, expected, delta);
 		return;
 	}
 
-	notStrictEqual(actual, null);
-	notStrictEqual(expected, null);
+	notEqual(actual, null);
+	notEqual(expected, null);
 
 	for (const [key, value] of Object.entries(actual)) {
 		if (typeof value === "object" && value !== null) {
@@ -67,6 +67,6 @@ export const approximatelyEqualObject = (actual, expected, delta = epsilon) => {
 			continue;
 		}
 
-		strictEqual(value, expected[key]);
+		equal(value, expected[key]);
 	}
 };
